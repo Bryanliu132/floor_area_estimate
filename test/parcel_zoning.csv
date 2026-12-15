@@ -1,0 +1,21 @@
+﻿Official Taipei zoning search,https://zone.udd.gov.taipei/ZoneSearch.aspx
+行政區,地段,地號,normalized_lot,section_code,row_type,zone,zone_name,zone_code,m2,ft2,ping,percent,zoning_status,official_zone_description,nlsc_registered_area_m2,area_basis
+中正區,臨沂段三小段,02600000,260,AB0233,zone,第三種住宅區,第三種住宅區,,302.7300,3258.56,91.5758,100.0000,confirmed_single_zone,第三種住宅區。,302.73,nlsc_registered
+中正區,臨沂段三小段,02600000,260,AB0233,parcel_total,,,,302.7300,3258.56,91.5758,100.0000,confirmed_single_zone,第三種住宅區。,302.73,nlsc_registered
+中正區,臨沂段三小段,02610000,261,AB0233,zone,第三種住宅區,第三種住宅區,,119.0000,1280.91,35.9975,100.0000,confirmed_single_zone,第三種住宅區。,119.0,nlsc_registered
+中正區,臨沂段三小段,02610000,261,AB0233,parcel_total,,,,119.0000,1280.91,35.9975,100.0000,confirmed_single_zone,第三種住宅區。,119.0,nlsc_registered
+中正區,臨沂段三小段,02620000,262,AB0233,zone,第三種住宅區,第三種住宅區,,83.0000,893.40,25.1075,100.0000,confirmed_single_zone,第三種住宅區。,83.0,nlsc_registered
+中正區,臨沂段三小段,02620000,262,AB0233,parcel_total,,,,83.0000,893.40,25.1075,100.0000,confirmed_single_zone,第三種住宅區。,83.0,nlsc_registered
+中正區,臨沂段三小段,02630000,263,AB0233,zone,第三種住宅區,第三種住宅區,,98.0000,1054.86,29.6450,100.0000,confirmed_single_zone,第三種住宅區。,98.0,nlsc_registered
+中正區,臨沂段三小段,02630000,263,AB0233,parcel_total,,,,98.0000,1054.86,29.6450,100.0000,confirmed_single_zone,第三種住宅區。,98.0,nlsc_registered
+中正區,臨沂段三小段,02640000,264,AB0233,parcel_total,,,,313.0000,3369.10,94.6825,100.0000,official_review,"第三種住宅區, 但是否在道路用地(公共設施用地)(應依建築線或俟地籍測量分割後，再確定)。",313.0,nlsc_registered
+中正區,臨沂段三小段,02550000,255,AB0233,zone,第三種住宅區,第三種住宅區,,203.0000,2185.07,61.4075,100.0000,confirmed_single_zone,第三種住宅區。,203.0,nlsc_registered
+中正區,臨沂段三小段,02550000,255,AB0233,parcel_total,,,,203.0000,2185.07,61.4075,100.0000,confirmed_single_zone,第三種住宅區。,203.0,nlsc_registered
+中正區,臨沂段三小段,02540000,254,AB0233,zone,第三種住宅區,第三種住宅區,,195.0000,2098.96,58.9875,100.0000,confirmed_single_zone,第三種住宅區。,195.0,nlsc_registered
+中正區,臨沂段三小段,02540000,254,AB0233,parcel_total,,,,195.0000,2098.96,58.9875,100.0000,confirmed_single_zone,第三種住宅區。,195.0,nlsc_registered
+中正區,臨沂段三小段,02590000,259,AB0233,zone,第三種住宅區,第三種住宅區,,166.0000,1786.81,50.2150,100.0000,confirmed_single_zone,第三種住宅區。,166.0,nlsc_registered
+中正區,臨沂段三小段,02590000,259,AB0233,parcel_total,,,,166.0000,1786.81,50.2150,100.0000,confirmed_single_zone,第三種住宅區。,166.0,nlsc_registered
+中正區,臨沂段三小段,02580000,258,AB0233,zone,第三種住宅區,第三種住宅區,,147.0000,1582.29,44.4675,100.0000,confirmed_single_zone,第三種住宅區。,147.0,nlsc_registered
+中正區,臨沂段三小段,02580000,258,AB0233,parcel_total,,,,147.0000,1582.29,44.4675,100.0000,confirmed_single_zone,第三種住宅區。,147.0,nlsc_registered
+中正區,臨沂段三小段,02570000,257,AB0233,zone,第三種住宅區,第三種住宅區,,186.0000,2002.09,56.2650,100.0000,confirmed_single_zone,第三種住宅區。,186.0,nlsc_registered
+中正區,臨沂段三小段,02570000,257,AB0233,parcel_total,,,,186.0000,2002.09,56.2650,100.0000,confirmed_single_zone,第三種住宅區。,186.0,nlsc_registered
