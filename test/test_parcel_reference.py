@@ -8,6 +8,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT))
@@ -16,7 +17,7 @@ from construction_permit_download import parcel_permits
 from permit_area_report import report
 from permit_storage import parcel_directory
 from taipei_zoning_batch import read_list
-from use_permit_search import read_use_permit_ids
+from use_permit_search import read_use_permit_ids, retrieve_use_permits
 
 FIXTURES = PROJECT / "test_files"
 
@@ -69,23 +70,44 @@ class ParcelReferenceChecks:
                 actual = {permit_key(permit) for permit in parcel_permits(self.parcels[lot])}
                 self.assertEqual(actual, {construction} if construction else set())
 
-    def test_use_permit_ids_from_construction_scans(self):
-        scans = scan_groups([FIXTURES / "construction_ocr", self.extra_scans])
-        with TemporaryDirectory(prefix=f"{self.dataset}-ocr-") as cache:
-            @lru_cache(maxsize=None)
-            def read_document(construction):
+    @classmethod
+    @lru_cache(maxsize=None)
+    def recognized_permits(cls):
+        scans = scan_groups([FIXTURES / "construction_ocr", cls.extra_scans])
+        with TemporaryDirectory(prefix=f"{cls.dataset}-ocr-") as directory:
+            root = Path(directory)
+            images = []
+            for lot, (construction, _, _, _) in cls.reference.items():
+                if not construction:
+                    continue
+                folder = root / parcel_directory(cls.parcels[lot]) / "construction"
+                folder.mkdir(parents=True)
                 for page in scans[construction]:
-                    matches = read_use_permit_ids(page, cache=cache)
-                    if len(matches) == 1:
-                        return permit_key(matches[0])
-                return ""
+                    target = folder / page.name
+                    target.symlink_to(page)
+                    images.append(target)
 
-            for lot, (construction, use, _, _) in self.reference.items():
-                with self.subTest(lot=lot):
-                    if construction:
-                        self.assertEqual(read_document(construction), use)
-                    else:
-                        self.assertEqual(use, "")
+            @lru_cache(maxsize=None)
+            def read_fixture(path, cache):
+                return read_use_permit_ids(path, cache=cache)
+
+            with patch("use_permit_search.read_use_permit_ids",
+                       side_effect=lambda path, cache: read_fixture(path.resolve(), cache)), \
+                 patch("use_permit_search.download_use_permits", return_value=True) as download:
+                if not retrieve_use_permits(sorted(images), require_each=True):
+                    raise AssertionError("Use permit OCR did not complete for all construction scans.")
+                download.assert_called_once()
+                return {permit: {folder.parent.name for folder in folders}
+                        for permit, folders in download.call_args.args[0].items()}
+
+    def test_use_permit_ids_from_construction_scans(self):
+        actual = {folder: set() for folder in map(parcel_directory, self.parcels.values())}
+        for permit, folders in self.recognized_permits().items():
+            for folder in folders:
+                actual[folder].add(permit_key(permit))
+        for lot, (_, use, _, _) in self.reference.items():
+            with self.subTest(lot=lot):
+                self.assertEqual(actual[parcel_directory(self.parcels[lot])], {use} if use else set())
 
     @classmethod
     @lru_cache(maxsize=1)
@@ -96,11 +118,11 @@ class ParcelReferenceChecks:
             root = Path(directory)
             subprocess.run([sys.executable, str(PROJECT / "taipei_zoning_batch.py"), str(cls.input_csv),
                             "--out", str(root)], check=True, timeout=300)
-            for lot, (_, use, _, _) in cls.reference.items():
-                if use in scans:
-                    folder = root / parcel_directory(cls.parcels[lot]) / "use"
+            for permit, parcels in cls.recognized_permits().items():
+                for parcel in parcels:
+                    folder = root / parcel / "use"
                     folder.mkdir(parents=True)
-                    for page in scans[use]:
+                    for page in scans[permit_key(permit)]:
                         (folder / page.name).symlink_to(page)
             return list(report(root / "parcel_zoning.csv", root, None, parcel_input=cls.input_csv))
 

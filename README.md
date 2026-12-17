@@ -2,6 +2,27 @@
 
 Project files for floor area estimation.
 
+## Build the floor area bonus workbook
+
+```sh
+.venv/bin/python floor_area_bonus_pipeline.py test_files/lianyun.csv --reuse-permits
+```
+
+This runs the parcel pipeline and writes `results/lianyun/floor_area_bonus_estimate.xlsx`. Open the workbook in Excel or Numbers, or import it into Google Sheets. Drop `--reuse-permits` to retrieve permit scans during the run. Use `--from-report results/lianyun/parcel_land_area.csv` to build the workbook offline from an existing report for the same parcels. Parcel report generation records the Taipei 115 renewal designation and overlap. Regenerate an older report to populate that data. Each run generates a fresh workbook. Save a separate copy after entering project inputs you want to keep.
+
+- **Bonus Review** imports parcel, zoning, cadastral and use-permit data. Standard zones get the chart FAR. Conditional designations use the original zoning stated in parentheses. Road-boundary cases can use the stated zone provisionally. Review the FAR basis column and use the yellow override for verified site-specific or weighted split FAR. Enter permit dates, stories, original FAR and confirmed bonus eligibility in the yellow cells.
+- **Permit Sites** lists each shared use-permit area once. Bonus Review previews its allocation in proportion to the listed cadastral areas. Confirm its full site area and cadastral denominator before calculating the permit base proxy. The project team must verify the lawful original building floor area separately.
+To start from the [Taipei urban renewal map](https://cloud.land.gov.taipei/urland/urban.html), run:
+
+```bash
+.venv/bin/python floor_area_bonus_pipeline.py --from-map my_project
+```
+
+In Chrome, select the parcels and click **都更門檻估算**. When the report opens, the script clicks **下載地號清單**, saves the parcel CSV as `results/my_project/my_project.csv`, and continues through the normal workbook pipeline. This mode uses Chrome and Playwright.
+
+- **Bonus Application** calculates requests and totals from the confirmed inputs. Enter the architect-certified pedestrian bonus floor area in **F16**, and enter the transfer of development rights percentage in **E22**. Combined amounts update as each bonus input is entered and show a running estimate until the inputs are complete. Building age and Article 14 timing use today’s date. The disaster prevention rate is calculated per parcel as 30% times allocated use-permit area divided by cadastral area. A verified zero marks an inapplicable item.
+- **Inputs and Sources** and **Zone Rates** show where the figures come from and what still needs confirmation.
+
 ## Build the parcel land-area report
 
 From the project root on macOS, set up Python dependencies. The full workflow uses Google Chrome and Xcode Command Line Tools.
@@ -152,7 +173,7 @@ Pass a downloaded construction scan or a directory of construction scans:
 .venv/bin/python use_permit_search.py --scans results/lianyun/official_permits
 ```
 
-The script reads references such as `55使字第0983號` from JPG, PNG, or TIFF scans using Apple Vision. If the first pass finds no reference, it isolates handwritten fields in older stamps and checks for agreement across crop sizes, contrast settings, and rotations. For inline stamps, it also removes horizontal rules that cross the serial number. It opens the official search with permit type **使**, the year, and the serial filled in. Enter the CAPTCHA and click **查詢**. The script selects the result labeled exactly **使照存根** and skips labels with parenthesized qualifiers. If multiple rows have that exact label, choose the desired **使照存根** row in Chrome. If none match, the script reports that and skips the permit. The script saves the scans under `<parcel or construction permit ID>/use/`, next to `construction/` for new downloads. Use `--out` to choose a different parent folder. Pages with no complete use-permit reference are reported. With `--ocr-only`, the command reports the matching ID without opening the official search. For faded handwritten years like parcel 260’s, install `requirements-ocr.txt` to enable focused OCR on faded stamp years and separately stamped serial numbers. If OCR still cannot recover the number, pass a verified ID with `--permit` and supply scans for a single parcel. For example, the stamp on parcel 260’s construction scan reads `55使字第0228號`, so use `--permit 055.使...0228`.
+The script reads references such as `55使字第0983號` from JPG, PNG, or TIFF scans using Apple Vision. If the first pass finds no reference, it isolates the year and serial, varies each field’s crop and contrast, and retries top-of-page stamps in isolated header bands. An inferred year earlier than the construction permit is treated as unresolved. Conflicting readings go to the next page for another attempt. For inline stamps, it also removes horizontal rules that cross the serial number. It opens the official search with permit type **使**, the year, and the serial filled in. Enter the CAPTCHA and click **查詢**. The script selects the result labeled exactly **使照存根** and skips labels with parenthesized qualifiers. If multiple rows have that exact label, choose the desired **使照存根** row in Chrome. If none match, the script reports that and skips the permit. The script saves the scans under `<parcel or construction permit ID>/use/`, next to `construction/` for new downloads. Use `--out` to choose a different parent folder. Pages with no complete use-permit reference are reported. With `--ocr-only`, the command reports the matching ID without opening the official search. For faded handwritten years like parcel 260’s, install `requirements-ocr.txt` to enable focused OCR on faded stamp years and separately stamped serial numbers. If OCR still cannot recover the number, pass a verified ID with `--permit` and supply scans for a single parcel. For example, the stamp on parcel 260’s construction scan reads `55使字第0228號`, so use `--permit 055.使...0228`.
 
 ## Report cadastral and use-permit areas
 
@@ -168,5 +189,9 @@ On macOS, install the Python OCR dependencies and run:
 ```
 
 The report reads the NLSC registered area, mapped area, and zoning from the zoning CSV. For older zoning CSVs without an NLSC value, it uses the mapped area and labels the fallback. ArcGIS boundary geometry is used for zoning intersections when `--arcgis-splits` is enabled. The permit area is the **基地面積** on the scan, with **騎樓** and **其他** added when the form splits them. A slash through the **騎樓** value counts as zero. An unreadable field is flagged for review. Both areas are reported in square meters and 坪. A permit that covers multiple parcels retains its whole site area on each linked row. Use the permit ID to deduplicate those totals.
+
+For parcels without permit evidence, the pipeline checks the parcel center using the [NLSC land-use survey API](https://data.gov.tw/en/datasets/168062). An open-land classification and an empty Taipei construction-permit map result can prefill a provisional building exclusion in Bonus Review. Check the source and survey date in the parcel CSV before relying on the estimate. Clear the exclusion if building presence is uncertain.
+
+The report also reads floor counts from the use permit. It records above-ground floors, separately labeled basement floors, the OCR text and status, and the source scan path. OCR processes crops in memory. Parcels linked to the same permit share its reading. Blank counts with `needs_review` require manual verification.
 
 An optional reference CSV can supply independently transcribed area components for matching scanned permits. The report identifies whether OCR matched the entire reference, matched its numeric component with another field unread, or required the transcription. Uncertain OCR and missing permits have blank permit areas. The report includes only parcels in the zoning CSV.

@@ -145,3 +145,38 @@ def verify_split_stamp_serial(path, lines, matches):
                 corrected.discard(original)
                 corrected.add(prefix + stable[0])
     return sorted(corrected)
+
+
+def recover_top_stamp_serial(path):
+    """Read the digits separately when a top stamp is split into OCR fragments."""
+    with Image.open(path) as source:
+        image = ImageOps.exif_transpose(source).convert("RGB")
+    width, height = image.size
+    lines = [(text, x, 1 - y) for text, x, y in read_text(image, ["zh-Hant", "en-US"])
+             if y > 0.90]
+    results = set()
+    for text, x, y in lines:
+        year = re.fullmatch(r"([0-9]{2,3})使[字守宁亭G]?(?:第)?", text)
+        if not year:
+            continue
+        fragments = [(value, sx, sy) for value, sx, sy in lines
+                     if re.fullmatch(r"[0-9]{3,4}", value)
+                     and 0.05 < sx - x < 0.23 and abs(sy - y) < 0.014]
+        if len(fragments) != 1:
+            continue
+        fragment, sx, sy = fragments[0]
+        sx, sy = round(sx, 3), round(sy, 3)
+        votes = Counter()
+        for left, right, half in ((0.060, 0.069, 0.014), (0.061, 0.053, 0.016),
+                                  (0.052, 0.054, 0.014)):
+            crop = image.crop((round(width * (sx - left)), round(height * (sy - half)),
+                               round(width * (sx + right)), round(height * (sy + half))))
+            band = ImageOps.autocontrast(crop.getchannel("R"))
+            padded = ImageOps.expand(band.resize((band.width * 4, band.height * 4)), 32, fill=255)
+            votes.update({digits for digits, _, _ in read_text(padded, ["en-US"])
+                          if re.fullmatch(r"[0-9]{4}", digits)
+                          and (digits == fragment or fragment in (digits[1:], digits[:-1]))})
+        stable = [serial for serial, count in votes.items() if count >= 2]
+        if len(stable) == 1:
+            results.add(f"{int(year[1]):03}.使...{stable[0]}")
+    return sorted(results)

@@ -95,7 +95,18 @@ def use_destination(image, output):
     return (output or parent) / permit / "use"
 
 
+def plausible_recovered_ids(image, matches):
+    """Treat an earlier year on a reconstructed stamp as unresolved."""
+    construction = re.match(r"^([0-9]{3})\..*-page-[0-9]+$", image.stem)
+    if not construction:
+        return matches
+    return [permit for permit in matches if int(permit[:3]) >= int(construction[1])]
+
+
 def read_use_permit_ids(image, *, cache=None):
+    if cache is None:
+        with TemporaryDirectory(prefix="taipei-use-permit-ocr-") as directory:
+            return read_use_permit_ids(image, cache=directory)
     passes = recognize_image(image, document=True, cache=cache)
     matches = use_permit_ids(passes)
     if matches and passes:
@@ -106,7 +117,11 @@ def read_use_permit_ids(image, *, cache=None):
         else:
             matches = verify_split_stamp_serial(image, passes[0], matches)
     if not matches:
-        matches = use_permit_ids(recognize_image(image, handwritten=True, cache=cache))
+        candidates = use_permit_ids(recognize_image(image, handwritten=True, cache=cache))
+        matches = plausible_recovered_ids(image, candidates)
+    if not matches and passes and any("使字" in line["text"] and line["y"] > 0.85 for line in passes[0]):
+        candidates = use_permit_ids(recognize_image(image, stamp_header=True, cache=cache))
+        matches = plausible_recovered_ids(image, candidates)
     if not matches and passes:
         matches = recover_fragmented_stamp(passes)
         if not matches:
@@ -123,6 +138,13 @@ def read_use_permit_ids(image, *, cache=None):
             print("For faded stamp OCR, install requirements-ocr.txt.", file=sys.stderr)
         else:
             matches = recover_stamp_year(image, passes[0])
+    if not matches:
+        try:
+            from use_permit_stamp_ocr import recover_top_stamp_serial
+        except ImportError:
+            pass
+        else:
+            matches = recover_top_stamp_serial(image)
     return matches
 
 
@@ -137,24 +159,28 @@ def retrieve_use_permits(images, *, output=None, ocr_only=False, require_each=Fa
     print(f"\nUse permit lookup from {len(images)} construction scan(s)", flush=True)
     with TemporaryDirectory(prefix="taipei-use-permit-ocr-") as cache:
         for index, pages in enumerate(documents.values(), 1):
+            needs_review = False
             for _, image in sorted(pages):
                 print(f"OCR [document {index}/{len(documents)}] reading the use permit number in {image}", flush=True)
                 try:
                     matches = read_use_permit_ids(image, cache=cache)
                 except (OSError, ValueError, CalledProcessError, RuntimeError) as error:
                     print(f"{image}: OCR failed ({error})", file=sys.stderr)
-                    failures = True
+                    needs_review = True
                     continue
                 if len(matches) != 1:
-                    detail = ", ".join(matches) if matches else "no complete use-permit number"
+                    detail = ("conflicting use-permit candidates: " + ", ".join(matches)
+                              if matches else "no complete use-permit number")
                     print(f"{image}: {detail}.", file=sys.stderr)
                     if matches:
-                        failures = True
+                        needs_review = True
                     continue
                 permit = matches[0]
                 print(f"{image}: {permit}", flush=True)
                 destinations[permit].add(use_destination(image, output))
                 break
+            else:
+                failures |= needs_review
 
     expected = {use_destination(image, output) for image in images}
     matched = {folder for folders in destinations.values() for folder in folders}

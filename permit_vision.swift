@@ -173,7 +173,42 @@ func recoverInlineStamp(_ image: CGImage, observations: [VNRecognizedTextObserva
             }
         }
 
+        // Keep established readings. Retry an unresolved field around its own
+        // bounds, at a scale relative to the size of the handwriting.
+        let retryYear = !yearCounts.values.contains { $0 >= 2 }
+        let retrySerial = !serialCounts.values.contains { $0 >= 3 }
+        if retryYear {
+            for (region, scale, cutoff) in yearVariants.prefix(3) {
+                let pixels = region.integral
+                let step = max(1, (year.height * 0.012).rounded())
+                let leading = CGRect(x: pixels.minX - step, y: pixels.minY,
+                                     width: pixels.width + step, height: pixels.height)
+                let trailing = CGRect(x: pixels.minX, y: pixels.minY,
+                                      width: pixels.width + step, height: pixels.height)
+                for crop in [leading, trailing] {
+                    let text = try stampReadings(image, region: crop, scale: scale, threshold: cutoff,
+                                                 interpolation: .default, language: "en-US")
+                    for value in Set(text) where value.range(of: "^[0-9]{2,3}$", options: .regularExpression) != nil {
+                        yearCounts[value, default: 0] += 1
+                    }
+                }
+            }
+        }
+
         let years = yearCounts.filter { $0.value >= 2 }
+        if years.count == 1 && retrySerial {
+            for (dx, dy) in [(-0.10, -0.08), (-0.18, 0.06), (0.06, -0.12)] {
+                let crop = serial.insetBy(dx: serial.height * dx, dy: serial.height * dy)
+                for cutoff in [nil, 175] as [Int?] {
+                    let text = try stampReadings(image, region: crop, scale: 4, threshold: cutoff,
+                                                 removeRule: true, language: "en-US")
+                    for value in Set(text.map({ $0.filter { !$0.isWhitespace && $0 != "." } }))
+                        where value.range(of: "^[0-9]{4}$", options: .regularExpression) != nil {
+                        serialCounts[value, default: 0] += 1
+                    }
+                }
+            }
+        }
         let serials = serialCounts.filter { $0.value >= 3 }
         if years.count == 1, serials.count == 1, let year = years.keys.first, let serial = serials.keys.first {
             let bounds = observation.boundingBox
@@ -184,7 +219,7 @@ func recoverInlineStamp(_ image: CGImage, observations: [VNRecognizedTextObserva
     return references
 }
 
-func recognize(_ url: URL, document: Bool, handwritten: Bool) throws -> [[TextLine]] {
+func recognize(_ url: URL, document: Bool, handwritten: Bool, stampHeader: Bool) throws -> [[TextLine]] {
     guard let file = CGImageSourceCreateWithURL(url as CFURL, nil),
           let pixels = CGImageSourceCreateImageAtIndex(file, 0, nil) else {
         throw CocoaError(.fileReadCorruptFile)
@@ -193,6 +228,21 @@ func recognize(_ url: URL, document: Bool, handwritten: Bool) throws -> [[TextLi
     request.recognitionLevel = .accurate
     request.recognitionLanguages = ["zh-Hant", "en-US"]
     request.usesLanguageCorrection = false
+
+    if stampHeader {
+        // Isolate the header so marks elsewhere on the page do not affect
+        // Vision's segmentation of the stamp. Each result still needs the
+        // separate year and serial crop votes in recoverInlineStamp.
+        var passes: [[TextLine]] = []
+        for fraction in [0.12, 0.18, 0.25] {
+            let height = (Double(pixels.height) * fraction).rounded()
+            guard let header = pixels.cropping(to: CGRect(x: 0, y: 0, width: Double(pixels.width),
+                                                          height: height)) else { continue }
+            try VNImageRequestHandler(cgImage: header).perform([request])
+            passes.append(try recoverInlineStamp(header, observations: request.results ?? []))
+        }
+        return passes
+    }
 
     if document || handwritten {
         try VNImageRequestHandler(cgImage: pixels).perform([request])
@@ -288,13 +338,13 @@ func recognizedLines(_ request: VNRecognizeTextRequest) -> [TextLine] {
 
 do {
     guard (2...3).contains(CommandLine.arguments.count) else {
-        FileHandle.standardError.write(Data("Usage: swift permit_vision.swift IMAGE [--document | --handwritten]\n".utf8))
+        FileHandle.standardError.write(Data("Usage: swift permit_vision.swift IMAGE [--document | --handwritten | --stamp-header]\n".utf8))
         exit(2)
     }
     let url = URL(fileURLWithPath: CommandLine.arguments[1])
     let mode = CommandLine.arguments.dropFirst(2).first
     let data = try JSONEncoder().encode(recognize(url, document: mode == "--document",
-                                                 handwritten: mode == "--handwritten"))
+                                                 handwritten: mode == "--handwritten", stampHeader: mode == "--stamp-header"))
     FileHandle.standardOutput.write(data)
 } catch {
     FileHandle.standardError.write(Data("OCR failed: \(error.localizedDescription)\n".utf8))

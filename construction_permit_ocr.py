@@ -34,7 +34,8 @@ def nearest_below(label, lines, pattern):
 
 
 def permit_candidates(lines):
-    labels = [(line, compact(line["text"])) for line in lines]
+    # Vision can read a dot separator between permit fields as a comma.
+    labels = [(line, compact(line["text"]).replace(",", ".")) for line in lines]
     for line, text in labels:
         construction = CONSTRUCTION_LABEL.fullmatch(text)
         if construction:

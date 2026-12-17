@@ -10,11 +10,14 @@ import sys
 import numpy as np
 from PIL import Image, ImageOps
 
+from parcel_building_status import surveyed_building_status
 from permit_storage import parcel_directory
 from taipei_parcel_zoning import read_parcel_zoning
 from nlsc_cadastral import registered_area, section_code
 from taipei_zoning_batch import read_list
+from taipei_renewal_designation import parcel_designations
 from vision_image_ocr import read_text
+from use_permit_floor_ocr import read_floor_count
 
 AREA_NUMBER = re.compile(r"[0-9]{1,7}[.,][0-9]{2,4}")
 PERMIT_NAME = re.compile(r"(?P<permit>[0-9]{3}\.使\.{3}[0-9]{4})(?:-page-[0-9]+)?$", re.I)
@@ -25,6 +28,10 @@ OUTPUT_FIELDS = (
     "mapped_land_area_m2", "mapped_land_area_ping", "use_permit_id",
     "use_permit_area_components_m2", "use_permit_land_area_m2", "use_permit_land_area_ping",
     "area_source", "ocr_candidates_m2", "scan",
+    "above_ground_floors", "basement_floors", "floor_ocr_status",
+    "floor_ocr_text", "floor_ocr_scan",
+    "building_status", "nlsc_land_use", "nlsc_land_use_survey_month",
+    "renewal_115_designation", "renewal_115_overlap", "renewal_115_note",
 )
 
 
@@ -395,7 +402,53 @@ def read_zoning(path):
     return parcels, zones
 
 
-def report(zoning_path, scans_root, reference_path, *, show_progress=False, parcel_input=None):
+def permit_floors(paths, *, show_progress):
+    best = None
+    for path in paths:
+        if show_progress:
+            print(f"OCR reading the floor count in {path}", file=sys.stderr, flush=True)
+        try:
+            reading = read_floor_count(path)
+        except (OSError, RuntimeError) as error:
+            if show_progress:
+                print(f"Floor OCR failed for {path}: {error}", file=sys.stderr, flush=True)
+            continue
+        if reading is not None and (
+            best is None or reading.above is not None or reading.basement is not None
+        ):
+            best = reading
+        if best is not None and best.above is not None:
+            break
+    if best is None:
+        return {"floor_ocr_status": "needs_review"}
+    return {
+        "above_ground_floors": best.above,
+        "basement_floors": best.basement,
+        "floor_ocr_status": best.status,
+        "floor_ocr_text": best.text,
+        "floor_ocr_scan": str(best.scan),
+    }
+
+
+def report_parcel_key(district, section, lot):
+    parts = re.fullmatch(r"(.+?段)(.*小段)?", section)
+    if not parts:
+        raise ValueError(f"Unrecognized cadastral section: {section}")
+    return district, parts[1], parts[2] or "-", lot
+
+
+def add_renewal_designations(rows):
+    keys = [report_parcel_key(row["district"], row["section"], row["parcel_number"]) for row in rows]
+    print("Checking parcel overlap with Taipei’s 115 renewal layer", flush=True)
+    matches = parcel_designations(dict.fromkeys(keys))
+    for row, key in zip(rows, keys):
+        designation, overlap, note = matches[key]
+        row.update(renewal_115_designation=designation, renewal_115_overlap=overlap,
+                   renewal_115_note=note)
+
+
+def report(zoning_path, scans_root, reference_path, *, show_progress=False, parcel_input=None,
+           read_floors=False, check_land_use=False):
     parcels, zones = read_zoning(zoning_path)
     if parcel_input is not None:
         input_parcels = {}
@@ -447,6 +500,13 @@ def report(zoning_path, scans_root, reference_path, *, show_progress=False, parc
             if complete or permit in verified:
                 chosen = path
                 break
+        floor_data = {}
+        if read_floors:
+            # Permit copies under multiple parcels share the same page name.
+            pages = {}
+            for path in sorted(paths, key=lambda path: (path.stem != f"{permit}-page-1", path.name, str(path))):
+                pages.setdefault(path.name, path)
+            floor_data = permit_floors(pages.values(), show_progress=show_progress)
         area_source = "ocr" if complete else "needs_review"
         if permit in verified:
             if components == verified[permit]:
@@ -467,6 +527,7 @@ def report(zoning_path, scans_root, reference_path, *, show_progress=False, parc
             "area_source": area_source,
             "ocr_candidates_m2": " | ".join(candidates),
             "scan": str(chosen),
+            **floor_data,
         }
 
     def parcel_number_order(key):
@@ -476,10 +537,9 @@ def report(zoning_path, scans_root, reference_path, *, show_progress=False, parc
     for key in sorted(parcels, key=parcel_number_order):
         row = parcels[key]
         district, section, lot = key
-        parts = re.fullmatch(r"(.+?段)(.*小段)?", section)
-        if not parts:
-            raise ValueError(f"Unrecognized cadastral section: {section}")
-        directory = scans_root / parcel_directory((district, parts[1], parts[2] or "-", lot)) / "use"
+        parcel_key = report_parcel_key(district, section, lot)
+        permit_folder = scans_root / parcel_directory(parcel_key)
+        directory = permit_folder / "use"
         permits = sorted(permit for permit, paths in scans.items() if any(path.parent == directory for path in paths))
         designation = (row.get("official_zone_description") or "").strip().rstrip("。")
         registered = row.get("nlsc_registered_area_m2")
@@ -496,8 +556,22 @@ def report(zoning_path, scans_root, reference_path, *, show_progress=False, parc
             "mapped_land_area_m2": row["m2"] if has_mapped_area else "",
             "mapped_land_area_ping": row["ping"] if has_mapped_area else "",
         }
+        if check_land_use and not permits:
+            parcel_data["building_status"] = "needs_review"
+            if not any(path.is_file() for path in (permit_folder / "construction").glob("*-page-*")):
+                try:
+                    parcel_data.update(surveyed_building_status(parcel_key))
+                except (OSError, ValueError, KeyError) as error:
+                    if show_progress:
+                        print(f"{district} {section} {lot}: NLSC land use unavailable ({error}).", file=sys.stderr)
+                else:
+                    if show_progress:
+                        print(f"{district} {section} {lot}: {parcel_data['nlsc_land_use']} "
+                              f"({parcel_data['building_status']}).", file=sys.stderr)
         for permit in permits or [""]:
-            yield {**parcel_data, **readings.get(permit, {"area_source": "missing_use_permit"})}
+            yield {**parcel_data, **readings.get(permit, {
+                "area_source": "missing_use_permit", "floor_ocr_status": "missing_use_permit",
+            })}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -508,7 +582,9 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     try:
-        rows = list(report(args.zoning, args.scans, args.reference, show_progress=True, parcel_input=args.input))
+        rows = list(report(args.zoning, args.scans, args.reference, show_progress=True,
+                           parcel_input=args.input, read_floors=True, check_land_use=True))
+        add_renewal_designations(rows)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with args.out.open("w", encoding="utf-8-sig", newline="") as file:
             writer = csv.DictWriter(file, fieldnames=OUTPUT_FIELDS)

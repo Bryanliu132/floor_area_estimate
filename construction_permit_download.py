@@ -20,7 +20,7 @@ RECORD_VIEWER = "https://bmenew.gov.taipei/e/BudViewer.aspx"
 IMAGE_VIEWER = "https://img2.gov.taipei/Handler/ImgHdlr.ashx"
 
 
-def parcel_permits(parcel_key):
+def cadastral_boundary(parcel_key):
     from shapely.geometry import shape
     from shapely.ops import unary_union
 
@@ -39,12 +39,20 @@ def parcel_permits(parcel_key):
     ])
     if boundary.is_empty:
         raise ValueError(f"The UDD map did not return a cadastral boundary for {code} lot {lot}.")
+    return boundary
 
+
+def parcel_permits(parcel_key, *, boundary=None):
+    from shapely.geometry import shape
+
+    if boundary is None:
+        boundary = cadastral_boundary(parcel_key)
     permits = permits_inside(boundary)
     if permits or not boundary.area:
         return permits
 
-    envelope["geometry"] = ",".join(map(str, boundary.bounds))
+    envelope = dict(geometry=",".join(map(str, boundary.bounds)), geometryType="esriGeometryEnvelope",
+                    inSR=4326, outSR=4326, f="geojson")
     sites = query(UDD_MAP_LAYERS + "BldgLicense/MapServer/1", **envelope,
                   where="NAME = '建物基地範圍'", outFields="number")
     candidates = set()

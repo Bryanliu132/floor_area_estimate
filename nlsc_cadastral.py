@@ -113,3 +113,23 @@ def parcel_location(district, section, subsection, lot):
         if any(map(matches, map_records(flag=1, city="A", x=longitude, y=latitude))):
             return (longitude, latitude), (west, south, east, north)
     raise ValueError(f"NLSC could not verify an interior point for {code} lot {lot}.")
+
+
+def land_use_at(longitude, latitude):
+    """Return NLSC survey code, label and survey month for an interior point."""
+    url = f"{CODE_URL}/LandUsePointQuery/{longitude:.7f}/{latitude:.7f}/4326"
+    with urlopen(url, timeout=12) as response:
+        try:
+            items = ElementTree.parse(response).getroot().findall("ITEM")
+        except ElementTree.ParseError as error:
+            raise ValueError("NLSC returned an invalid land-use survey response.") from error
+    if len(items) != 1:
+        raise ValueError("NLSC did not return a unique land-use survey record.")
+    item = items[0]
+    code = item.findtext("Lcode_C3") or item.findtext("LCODE") or ""
+    label = (item.findtext("NAME") or "").strip()
+    year, month = item.findtext("LYEAR", ""), item.findtext("LMONTH", "")
+    if not re.fullmatch(r"[0-9]{6}", code) or not label:
+        raise ValueError("NLSC did not return a usable land-use classification.")
+    survey_month = f"{year}-{int(month):02}" if year.isdecimal() and month.isdecimal() else ""
+    return code, label, survey_month

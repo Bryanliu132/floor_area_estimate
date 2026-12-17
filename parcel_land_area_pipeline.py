@@ -63,7 +63,7 @@ def main():
                        "--scans", scans, "--out", report]
         if args.reference:
             report_args.extend(["--reference", args.reference])
-        status = run_stage("3. Read use permit site areas with OCR and write the parcel report",
+        status = run_stage("3. Read use permit site areas and floor counts with OCR and write the parcel report",
                            "permit_area_report.py", *report_args)
         return status or permits_status
     except KeyboardInterrupt:

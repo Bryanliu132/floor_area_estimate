@@ -12,6 +12,7 @@ from urllib.request import HTTPCookieProcessor, build_opener
 from construction_permit_download import download_permit, parcel_permits
 from construction_permit_ocr import read_image_permits
 from official_permit_records import search_records
+from parcel_building_status import LIKELY_NO_BUILDING, surveyed_building_status
 from permit_storage import permit_destinations
 from taipei_zoning_batch import read_list
 from use_permit_search import IMAGE_EXTENSIONS, retrieve_use_permits
@@ -43,6 +44,14 @@ def permits_from_parcels(keys):
         try:
             matches = parcel_permits(key)
             if not matches:
+                try:
+                    land_use = surveyed_building_status(key, no_mapped_permit=True)
+                except (OSError, ValueError, KeyError) as error:
+                    print(f"{parcel_label}: NLSC land use unavailable ({error}).", file=sys.stderr)
+                else:
+                    if land_use["building_status"] == LIKELY_NO_BUILDING:
+                        print(f"{parcel_label}: Likely no building based on NLSC land use.", flush=True)
+                        continue
                 raise ValueError("No complete UDD permit label was found inside the parcel or a qualifying shared building site.")
             print(f"{parcel_label}: {', '.join(sorted(matches))}", flush=True)
             for permit in matches:
@@ -87,6 +96,8 @@ def main():
             raw = read_permits(args.csv) if args.csv else [args.permit]
         permits = dict(normalize_permit(value) for value in raw)
         if not permits:
+            if (args.parcel or args.parcels) and not failures:
+                return 0
             raise ValueError("No permit numbers found.")
     except (OSError, ValueError, CalledProcessError, ImportError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
