@@ -1,6 +1,7 @@
 """Run the parcel pipeline and build a portable floor-area bonus workbook."""
 import argparse
 from collections import defaultdict
+from copy import copy
 import csv
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -430,6 +431,95 @@ def bonus_application(sheet, name, last, total):
     sheet.freeze_panes = "D7"
 
 
+def add_chinese_titles(book):
+    """Add Traditional Chinese translations within the existing title cells."""
+    def title(sheet, address, chinese):
+        cell = sheet[address]
+        cell.value = f"{cell.value}\n{chinese}"
+        alignment = copy(cell.alignment)
+        alignment.wrap_text = True
+        alignment.vertical = "center"
+        cell.alignment = alignment
+
+    column_titles = {
+        "Bonus Application": (6, [
+            "法規條文／評定因素", "獎勵項目", "申請條件或計算依據", "獎勵額度",
+            "申請獎勵(%)", "申請獎勵(㎡)", "申請獎勵(坪)",
+        ]),
+        "Bonus Review": (1, [
+            "使照號碼", "發照日", "樓層", "地號", "建築物獎勵資格（臺北市第二條附表三、二）",
+            "現況地籍土地面積（㎡）", "使用分區", "現況容積率", "現況基準容積（㎡）",
+            "使照土地面積（㎡）", "容積率（原建築容積檢討）", "使照基準容積估算（㎡）",
+            "防災都更獎勵（㎡）", "結構安全性能未達最低等級（㎡）",
+            "合法建築物更新獎勵（㎡）", "時程獎勵（㎡）", "檢討備註", "現況容積率修正",
+            "防災都更獎勵率", "結構安全獎勵率（中央第六條）", "促進都市更新獎勵率（臺北市第二條）",
+            "時程獎勵率（中央第十四條）", "公劃更新地區（中央第十四條）",
+            "行政區", "地段及小段", "使照影像路徑", "官方使用分區", "建蔽率",
+            "地籍面積來源", "使照面積辨識狀態", "現況容積率依據", "使照土地面積分攤估算（㎡）",
+            "第六條使照基準容積估算（㎡）", "115年公劃更新地區重疊比例", "使照發照年",
+            "促進都市更新（二）基準容積（㎡）",
+        ]),
+        "Permit Sites": (1, [
+            "使照號碼", "OCR辨識基地面積（㎡）", "基地面積確認值（㎡）", "採用基地面積（㎡）",
+            "所列地籍土地面積（㎡）", "確認分攤基準面積（㎡）", "檢討備註",
+        ]),
+        "Inputs and Sources": (1, ["輸入資訊", "資料來源或操作說明"]),
+        "Zone Rates": (1, ["官方使用分區", "英文名稱", "表列容積率", "表列建蔽率"]),
+    }
+    for sheet_name, (row, translations) in column_titles.items():
+        sheet = book[sheet_name]
+        for col, chinese in enumerate(translations, 1):
+            title(sheet, f"{get_column_letter(col)}{row}", chinese)
+        sheet.row_dimensions[row].height = 72 if sheet_name == "Bonus Review" else 46
+
+    application = book["Bonus Application"]
+    row_titles = {
+        "A1": "獎勵容積分析表", "A5": "已知基準容積小計（㎡）",
+        "E5": "基準容積估算（㎡）",
+        "A7": "中央第六條", "B7": "經結構安全性能評估結果未達最低等級",
+        "A8": "中央第十條", "B8": "綠建築獎勵", "C8": "參考情境：銀級",
+        "A9": "中央第十一條", "B9": "智慧建築獎勵", "C9": "參考情境：銀級",
+        "A10": "中央第十二條", "B10": "無障礙環境設計", "C10": "參考情境：第二級",
+        "A11": "中央第十三條", "B11": "建築物耐震設計", "C11": "參考情境：耐震設計標章",
+        "A12": "中央第十四條", "B12": "時程獎勵", "C12": "劃定應實施更新之地區",
+        "A13": "中央第十四條", "B13": "時程獎勵", "C13": "未經劃定應實施更新之地區",
+        "B14": "都更合計（中央）",
+        "A15": "臺北市第二條附表一、建築規劃設計（二）", "B15": "雨水流出抑制設施",
+        "A16": "臺北市第二條附表一、建築規劃設計（三）", "B16": "留設供人行走之地面道路或騎樓",
+        "A17": "臺北市第二條附表一、建築規劃設計（四）", "B17": "建築設計符合通案重要審議原則",
+        "A18": "臺北市第二條附表三、促進都市更新（二）", "B18": "合法建築物更新獎勵",
+        "B19": "都更合計（臺北市）", "B20": "都更合計（中央＋臺北市）",
+        "B21": "防災都更獎勵", "B22": "容積移轉",
+        "B23": "獎勵容積合計", "B24": "基準容積及獎勵容積合計",
+    }
+    for address, chinese in row_titles.items():
+        title(application, address, chinese)
+    application.row_dimensions[1].height = 46
+    application.row_dimensions[5].height = 60
+    for row in range(7, 25):
+        application.row_dimensions[row].height = 96 if 15 <= row <= 18 else 46
+
+    review = book["Bonus Review"]
+    title(review, f"A{review.max_row - 1}", "合計（完整）")
+    title(review, f"A{review.max_row}", "已知小計")
+    review.row_dimensions[review.max_row - 1].height = 32
+    review.row_dimensions[review.max_row].height = 32
+
+    source_titles = [
+        "每筆地號匯入資料", "現況容積率", "使照發照日及樓層", "使照基地資料", "原建築容積率",
+        "地號獎勵資格", "建築物資格估算", "防災都更獎勵", "臺北市第二條附表三、促進都市更新（二）",
+        "第十四條公劃更新地區", "建築設計與獎勵", "獎勵限制及併計", "未完成估算", "輸入報表",
+        "臺北市115年公劃更新地區圖", "國土利用現況點位查詢", "參考獎勵估算表",
+        "中央法規英文說明", "臺北市法規英文說明", "中央都市更新建築容積獎勵辦法",
+        "都市更新條例第六十五條", "臺北市都市更新建築容積獎勵辦法及第二條附表",
+        "臺北市土地使用分區管制自治條例",
+    ]
+    sources = book["Inputs and Sources"]
+    for row, chinese in enumerate(source_titles, 2):
+        title(sources, f"A{row}", chinese)
+        sources.row_dimensions[row].height = max(sources.row_dimensions[row].height or 0, 46)
+
+
 def build_workbook(report_path, output, parcel_csv):
     lots = load_parcels(report_path)
     keys = read_list(parcel_csv)
@@ -446,6 +536,7 @@ def build_workbook(report_path, output, parcel_csv):
     last, total = bonus_review(review, lots, permit_rows)
     bonus_application(application, parcel_csv.stem, last, total)
     source_tabs(book, report_path)
+    add_chinese_titles(book)
     for sheet in book:
         sheet.sheet_view.showGridLines = False
     # Prevent a partial XLSX from replacing a completed workbook.
